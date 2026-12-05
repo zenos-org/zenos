@@ -23,8 +23,10 @@ already changed is in the [changelog](CHANGELOG.md).
 
 - **Hardware keys.** (#30) Officers' keys on FIDO2 devices; confirmation on the phone for each file opened above one's
   level.
-- **Mandatory access control.** (#31) SELinux multi-level security, so no program can write a copy of an open sealed
-  file to a lower level.
+- **Mandatory access control.** (#31) An open sealed file out of the person's own reach: its plaintext lives in a
+  room run under a separate account per level, which no program of the person can read and which can write
+  nowhere but its own memory; copies leave only sealed, at the same level or higher
+  ([docs/LEVEL_ROOMS.md](docs/LEVEL_ROOMS.md)). SELinux multi-level security comes after.
 - **A reproducible installer image.** (#32) Two builds of the ISO from the same source give the same file, as the
   `.deb` already does.
 - **File integrity enforced.** (#33) IMA appraisal: files that were not released are refused at run time, not only
