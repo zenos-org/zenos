@@ -267,7 +267,7 @@ class DataStore(unittest.TestCase):
         c = self.db.blind("cases", "postcode", "100-0001", "tanaka", self.tanaka)
         self.assertEqual(a, b)
         self.assertNotEqual(a, c)
-        self.assertNotIn("100", a)
+        self.assertNotIn("100-8914", a)                 # the value itself (a hex index can contain "100" by chance)
         fresh = zdata.Store("cases", self.server_key, self.db.key_peers, 2, self.db.stores)   # a restarted server
         self.assertEqual(fresh.blind("cases", "postcode", "100-8914", "tanaka", self.tanaka), a)
 
