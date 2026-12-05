@@ -1,6 +1,7 @@
 # Level rooms: an open sealed file out of the user's own reach (design, roadmap #31)
 
-Status: design, 5 December 2026. Not built yet. This replaces SELinux MLS as the first way to do roadmap item #31
+Status: step 1 built (5 December 2026): zenos-roomd, the room accounts, and every sealed file of L3 and above
+(text, pictures, video, PDF, office files) opening in a room. Steps 3 and 4 below are not built yet. This replaces SELinux MLS as the first way to do roadmap item #31
 ("no program can write a copy of an open sealed file to a lower level"); the reasons are below.
 
 ## The gap today

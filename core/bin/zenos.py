@@ -639,6 +639,61 @@ def cmd_new():
     notify("ZENOS", f"Saved as L{s} in {dest.parent.name}.\nEncrypted and signed.")
 
 
+ROOMD_SOCK = os.environ.get("ZENOS_ROOMD_SOCK", "/run/zenos/roomd.sock")
+ROOM_FROM = int(os.environ.get("ZENOS_ROOM_FROM", "3"))
+
+
+def x11_cookie(display):
+    """this session's X11 cookie for `display` (hex), for the room's viewer to draw on the person's screen"""
+    import subprocess
+    try:
+        out = subprocess.run(["xauth", "list", display], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[1] == "MIT-MAGIC-COOKIE-1":
+            return parts[2].lower()
+    return None
+
+
+def room_open(p, h, lvl, granted):
+    """L3 and above: the file opens in a room (zenos-roomd, docs/LEVEL_ROOMS.md). The plaintext never comes into
+    this account; the sealed file goes to the room service as an open file, and a changed file comes back sealed."""
+    import array, socket
+    display = os.environ.get("DISPLAY", "")
+    msg = {"op": "open", "grant": granted, "display": display or None, "cookie": x11_cookie(display) if display else None}
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.connect(ROOMD_SOCK)
+        with open(p, "rb") as f:
+            s.sendmsg([(json.dumps(msg) + "\n").encode()],
+                      [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [f.fileno()]))])
+        audit("room-open", file=p.name, level=lvl,
+              **({"request": granted["request"]} if granted else {}))
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(1 << 20)
+            if not chunk:
+                break
+            buf += chunk
+        r = json.loads(buf or b"{}")
+    except (OSError, ValueError) as e:
+        r = {"ok": False, "message": f"The room service did not answer ({e})."}
+    finally:
+        s.close()
+    if not r.get("ok"):
+        audit("open-refused", file=p.name, level=lvl, reason="room:" + str(r.get("error")))
+        kd("--title", f"ZENOS · L{lvl}", "--sorry", f"\"{h['name']}\" stays encrypted.\n\n{r.get('message') or 'Refused.'}")
+        return
+    if r.get("changed") and r.get("blob"):
+        tmp = p.with_name("." + p.name + ".tmp")
+        tmp.write_bytes(base64.b64decode(r["blob"]))
+        tmp.replace(p)
+        audit("room-save", file=p.name, level=lvl)
+        notify("ZENOS", f"{h['name']} was saved and sealed again as L{lvl}.")
+
+
 def cmd_open(path):
     p = Path(path)
     ensure_keys()
@@ -666,6 +721,8 @@ def cmd_open(path):
             if rc == 0:
                 request_access(p, h)
             return
+    if lvl >= ROOM_FROM and os.path.exists(ROOMD_SOCK):
+        return room_open(p, h, lvl, granted)
     try:
         data = decrypt_ct(h, hb, ct, sig=sig, grant=granted)
     except PermissionError as e:                      # the key agent's own check (clearance / grant)

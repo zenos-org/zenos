@@ -1,0 +1,22 @@
+[Unit]
+Description=ZENOS rooms (sealed files of L3 and above open under a separate account per level)
+After=zenos-keyd.service
+Requires=zenos-keyd.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/sbin/zenos_roomd.py
+Restart=always
+RestartSec=2
+UMask=0077
+RuntimeDirectory=zenos/rooms
+RuntimeDirectoryMode=0711
+RuntimeDirectoryPreserve=no
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/run/zenos /var/log/zenos
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -377,6 +377,93 @@ def hold(pid, uid, level, ino=None):
     return True
 
 
+ROOM_FROM = int(os.environ.get("ZENOS_ROOM_FROM", "3"))     # from this level up, files open only in rooms
+
+
+def rooms_ready():
+    """the room accounts exist (the package makes them); without them (a development layout) files open as before"""
+    try:
+        return all(pwd.getpwnam(f"zenos-room{n}").pw_uid != 0 for n in range(1, 6))
+    except KeyError:
+        return False
+
+
+def open_blob(msg, uid, user, pid=0, ino=None, room=False, verify_only=False):
+    """verify or open a sealed file for `uid` (the caller, or the person a room is opened for)"""
+    blob = base64.b64decode(msg.get("blob", ""))
+    try:
+        h, hb, ct = parse_verify(blob)
+    except Exception:
+        return {"ok": False, "error": "signature", "message": "This file failed the signature check."}
+    if verify_only:
+        return {"ok": True, "header": h}
+    if not room and int(h["level"]) >= ROOM_FROM and rooms_ready():
+        # from this level up the plaintext goes only into a room (zenos-roomd), never to the person's own
+        # programs, where any of them could copy it into a lower folder (docs/LEVEL_ROOMS.md)
+        log(event="unseal-refused", user=user, level=int(h["level"]), name=h.get("name"), reason="room")
+        return {"ok": False, "error": "room", "message": f"Files of L{ROOM_FROM} and above open in a ZENOS room."}
+    level, cl = int(h["level"]), clearance(user)
+    fh = hashlib.sha256(blob).hexdigest()
+    stopped = halted()
+    allowed, how, why = zdecide.open_file(user, cl, level, fh, stopped, roster(), grant_facts(msg.get("grant")))
+    if not allowed:
+        log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
+            reason=why)
+        if why == "halted":
+            return {"ok": False, "error": "halted",
+                    "message": "This PC is stopped after an anomaly. Nothing can be opened until the release is approved."}
+        return {"ok": False, "error": "level", "message": f"This file is L{level}; your clearance is L{cl}."}
+    if not expose(level):
+        log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
+            reason="aiguard")
+        return {"ok": False, "error": "aiguard",
+                "message": "The AI guard did not confirm its network rules, so this file stays closed. Try again in a moment."}
+    dek, fid = None, None
+    if h.get("fmt") == zkeysvc.FMT:
+        fid = str(h.get("fid", ""))
+        try:     # the key service decides again with its own facts, and records the release on its side at once
+            dek, ans = zkeysvc.open_key(user, fid, level, grant=msg.get("grant"), presence=msg.get("presence"))
+            how = ans.get("by") or how
+        except zkeysvc.Refused as e:
+            log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
+                fid=fid, reason="keysvc:" + e.error)
+            out = {"ok": False, "error": "keysvc-" + e.error, "message": KEYSVC_MSG.get(e.error, KEYSVC_MSG["other"])}
+            if e.error == "presence":
+                try:
+                    c = zkeysvc.challenge(user, fid, level)
+                    # the key service sent the person's phone a link to its own page, which shows the file as
+                    # the service knows it; once confirmed there, open again with presence {"challenge": ...}
+                    out.update(challenge=c["challenge"], confirm_sent=bool(c.get("sent")), fid=fid)
+                    if not c.get("sent"):
+                        out["message"] = KEYSVC_MSG["presence-unsent"]
+                except Exception:
+                    pass
+            return out
+        except zkeysvc.Unavailable as e:
+            log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
+                fid=fid, reason="keysvc-unavailable", detail=str(e)[:120])
+            return {"ok": False, "error": "keysvc-unavailable", "message": KEYSVC_MSG["unavailable"]}
+    try:
+        data = unseal(h, hb, ct, dek)
+    except Exception:
+        log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], fid=fid,
+            reason="key-mismatch")
+        return {"ok": False, "error": "key", "message": "The key for this file did not fit: its level or id was changed."}
+    dek = None
+    # a room has no network at all (its own empty network namespace), and the plaintext is never held by the
+    # person's programs, so the L4+ network cut and its holders apply only outside rooms
+    if not room and not hold(pid, uid, level, ino):
+        log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], reason="no-holder")
+        return {"ok": False, "error": "holder", "message": "The program that asked is gone; the file stays closed."}
+    if not room and level >= 4 and not cut_confirmed(uid):
+        data = None
+        log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], reason="no-netcut")
+        return {"ok": False, "error": "netcut", "message": "The network could not be cut for this file, so it stays closed. Try again; if it keeps happening, tell your administrator."}
+    log(event="unseal", user=user, level=level, by=how, name=h.get("name"), sha256=fh[:16],
+        **({"fid": fid} if fid else {}), **({"room": True} if room else {}))
+    return {"ok": True, "header": h, "data": base64.b64encode(data).decode()}
+
+
 def handle(msg, uid, pid=0, ino=None):
     user = pwd.getpwuid(uid).pw_name
     op = msg.get("op")
@@ -404,72 +491,32 @@ def handle(msg, uid, pid=0, ino=None):
             **({"fid": json.loads(blob[len(MAGIC):].split(b"\n", 1)[0]).get("fid")}
                if b'"fmt": "zks1"' in blob[:4096] else {}))
         return {"ok": True, "blob": base64.b64encode(blob).decode()}
+    if op == "room-open":
+        # zenos-roomd (root) opens a file for the person it names; the plaintext goes into that person's room
+        if uid != 0:
+            return {"ok": False, "error": "room", "message": "Only the room service opens files for rooms."}
+        try:
+            for_uid = int(msg.get("for_uid"))
+            for_user = pwd.getpwuid(for_uid).pw_name
+        except (TypeError, ValueError, KeyError):
+            return {"ok": False, "error": "bad request"}
+        if for_uid == 0:
+            return {"ok": False, "error": "bad request"}
+        return open_blob(msg, for_uid, for_user, room=True)
+    if op == "room-seal":
+        # the changed content of a room, sealed again for the person at the room's level
+        if uid != 0:
+            return {"ok": False, "error": "room"}
+        try:
+            for_uid = int(msg.get("for_uid"))
+            pwd.getpwuid(for_uid)
+        except (TypeError, ValueError, KeyError):
+            return {"ok": False, "error": "bad request"}
+        if for_uid == 0:
+            return {"ok": False, "error": "bad request"}
+        return handle(dict(msg, op="seal"), for_uid)
     if op in ("verify", "open"):
-        blob = base64.b64decode(msg.get("blob", ""))
-        try:
-            h, hb, ct = parse_verify(blob)
-        except Exception:
-            return {"ok": False, "error": "signature", "message": "This file failed the signature check."}
-        if op == "verify":
-            return {"ok": True, "header": h}
-        level, cl = int(h["level"]), clearance(user)
-        fh = hashlib.sha256(blob).hexdigest()
-        stopped = halted()
-        allowed, how, why = zdecide.open_file(user, cl, level, fh, stopped, roster(), grant_facts(msg.get("grant")))
-        if not allowed:
-            log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
-                reason=why)
-            if why == "halted":
-                return {"ok": False, "error": "halted",
-                        "message": "This PC is stopped after an anomaly. Nothing can be opened until the release is approved."}
-            return {"ok": False, "error": "level", "message": f"This file is L{level}; your clearance is L{cl}."}
-        if not expose(level):
-            log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
-                reason="aiguard")
-            return {"ok": False, "error": "aiguard",
-                    "message": "The AI guard did not confirm its network rules, so this file stays closed. Try again in a moment."}
-        dek, fid = None, None
-        if h.get("fmt") == zkeysvc.FMT:
-            fid = str(h.get("fid", ""))
-            try:     # the key service decides again with its own facts, and records the release on its side at once
-                dek, ans = zkeysvc.open_key(user, fid, level, grant=msg.get("grant"), presence=msg.get("presence"))
-                how = ans.get("by") or how
-            except zkeysvc.Refused as e:
-                log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
-                    fid=fid, reason="keysvc:" + e.error)
-                out = {"ok": False, "error": "keysvc-" + e.error, "message": KEYSVC_MSG.get(e.error, KEYSVC_MSG["other"])}
-                if e.error == "presence":
-                    try:
-                        c = zkeysvc.challenge(user, fid, level)
-                        # the key service sent the person's phone a link to its own page, which shows the file as
-                        # the service knows it; once confirmed there, open again with presence {"challenge": ...}
-                        out.update(challenge=c["challenge"], confirm_sent=bool(c.get("sent")), fid=fid)
-                        if not c.get("sent"):
-                            out["message"] = KEYSVC_MSG["presence-unsent"]
-                    except Exception:
-                        pass
-                return out
-            except zkeysvc.Unavailable as e:
-                log(event="unseal-refused", user=user, level=level, clearance=cl, name=h.get("name"), sha256=fh[:16],
-                    fid=fid, reason="keysvc-unavailable", detail=str(e)[:120])
-                return {"ok": False, "error": "keysvc-unavailable", "message": KEYSVC_MSG["unavailable"]}
-        try:
-            data = unseal(h, hb, ct, dek)
-        except Exception:
-            log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], fid=fid,
-                reason="key-mismatch")
-            return {"ok": False, "error": "key", "message": "The key for this file did not fit: its level or id was changed."}
-        dek = None
-        if not hold(pid, uid, level, ino):
-            log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], reason="no-holder")
-            return {"ok": False, "error": "holder", "message": "The program that asked is gone; the file stays closed."}
-        if level >= 4 and not cut_confirmed(uid):
-            data = None
-            log(event="unseal-refused", user=user, level=level, name=h.get("name"), sha256=fh[:16], reason="no-netcut")
-            return {"ok": False, "error": "netcut", "message": "The network could not be cut for this file, so it stays closed. Try again; if it keeps happening, tell your administrator."}
-        log(event="unseal", user=user, level=level, by=how, name=h.get("name"), sha256=fh[:16],
-            **({"fid": fid} if fid else {}))
-        return {"ok": True, "header": h, "data": base64.b64encode(data).decode()}
+        return open_blob(msg, uid, user, pid, ino, verify_only=(op == "verify"))
     if op == "clip-put":       # copy inside sealed L3+ windows: held here in RAM, never on the X11 clipboard
         level = int(msg.get("level", 0))
         text = str(msg.get("text", ""))

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Sealed files of L3 and above open in a level room (docs/LEVEL_ROOMS.md): the new root service zenos-roomd runs the viewer under a separate account per level (zenos-room1 to zenos-room5), in the sandbox, with no network and nowhere to write but the room. The key service no longer gives L3+ plaintext to the person's own programs, so none of them can copy it into a lower folder. A changed file comes back sealed at the same level.
 - Giving an officer approval again after a revocation needs another officer: the request (`--request-reenrol NAME`) is approved on the officer's own PC with the approving officer's phone near it, and the new key is enrolled with `--approved REQUEST`, once. One administrator can no longer hand an officer's approval to a new phone alone.
 - Approval keys can be revoked (`zenos_guardd.py --revoke NAME --reason TEXT`) when a phone is lost or a key leaks: the officer approves nothing from then on, and a revoked key can never be enrolled again or count, even if its file is put back. A passkey is never replaced in place (revoke first). Officers enrolled with a passkey only now receive requests in ZENOS Messages (they were left out). See docs/PHONE_KEYS.md.
 

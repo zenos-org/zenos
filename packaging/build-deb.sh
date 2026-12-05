@@ -69,6 +69,8 @@ cp "$SRC"/system/systemd/*.service "$SRC"/system/systemd/*.timer "$P/lib/systemd
 # fewer ways into the kernel: sysctl settings and modules that are never loaded (docs/THREAT_MODEL.md)
 mkdir -p "$P/usr/lib/sysctl.d" "$P/usr/lib/modprobe.d"
 install -m 644 "$SRC/system/sysctl.d/60-zenos-hardening.conf" "$P/usr/lib/sysctl.d/60-zenos-hardening.conf"
+mkdir -p "$P/usr/lib/sysusers.d"
+install -m 644 "$SRC/system/sysusers.d/zenos-rooms.conf" "$P/usr/lib/sysusers.d/zenos-rooms.conf"
 install -m 644 "$SRC/system/modprobe.d/zenos-blacklist.conf" "$P/usr/lib/modprobe.d/zenos-blacklist.conf"
 mkdir -p "$P/etc/default/grub.d"
 install -m 644 "$SRC/system/grub.d/zenos-hardening.cfg" "$P/etc/default/grub.d/zenos-hardening.cfg"
