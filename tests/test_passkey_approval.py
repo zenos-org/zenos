@@ -171,3 +171,80 @@ class PasskeyApproval(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RevokeAndEnrolAgain(unittest.TestCase):
+    """A lost phone: its passkey is revoked at once, can never come back (for this officer or anyone else), and the
+    officer gets approval back only with a new passkey. An officer's passkey is never replaced in place."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="zenos-revoke-"))
+        self.pub = self.tmp / "approvers"
+        self.lost = Phone()
+        zapprove.enroll_passkey(self.pub, "suzuki", self.lost.registration())
+        self.digest = hashlib.sha256(b'{"file": "plan.docx", "level": 3, "requester": "tanaka"}').digest()
+        self.pol = {"near_from_level": 3, "exceptions": False}
+
+    def check(self, sig):
+        return zapprove.check(self.pub, "suzuki", sig, self.digest, 3, self.tmp / "c.json", self.pol)
+
+    def test_revoked_officer_approves_nothing(self):
+        self.assertTrue(self.check(self.lost.approve(self.digest))[0])
+        r = zapprove.revoke(self.pub, "suzuki", "phone lost on the train")
+        self.assertEqual(len(r["credentials"]), 1)
+        self.assertEqual(zapprove.roster(self.pub), [])
+        self.assertEqual(self.check(self.lost.approve(self.digest))[:2], (False, "not-enrolled"))
+        self.assertTrue(any((self.pub / "revoked").iterdir()))       # kept for the audit, not deleted
+
+    def test_revoked_passkey_never_comes_back(self):
+        zapprove.revoke(self.pub, "suzuki", "phone lost")
+        with self.assertRaises(zapprove.Refused):
+            zapprove.enroll_passkey(self.pub, "suzuki", self.lost.registration())
+        with self.assertRaises(zapprove.Refused):
+            zapprove.enroll_passkey(self.pub, "sato", self.lost.registration())
+
+    def test_put_back_by_hand_is_still_refused(self):
+        zapprove.revoke(self.pub, "suzuki", "phone lost")
+        moved = next((self.pub / "revoked").iterdir())
+        (self.pub / "suzuki.passkey.json").write_bytes(moved.read_bytes())
+        self.assertEqual(self.check(self.lost.approve(self.digest))[:2], (False, "revoked"))
+
+    def test_new_phone_after_revocation(self):
+        zapprove.revoke(self.pub, "suzuki", "phone lost")
+        new = Phone()
+        zapprove.enroll_passkey(self.pub, "suzuki", new.registration())
+        self.assertTrue(self.check(new.approve(self.digest))[0])
+        self.assertFalse(self.check(self.lost.approve(self.digest))[0])
+
+    def test_no_replacement_in_place(self):
+        with self.assertRaises(zapprove.Refused):
+            zapprove.enroll_passkey(self.pub, "suzuki", Phone().registration())
+        self.assertTrue(self.check(self.lost.approve(self.digest))[0])   # the enrolled passkey is untouched
+
+    def test_one_passkey_one_officer(self):
+        with self.assertRaises(zapprove.Refused):
+            zapprove.enroll_passkey(self.pub, "sato", self.lost.registration())
+
+    def test_damaged_list_lets_nothing_in(self):
+        zapprove.revoke(self.pub, "suzuki", "phone lost")
+        (self.pub / "revoked.json").write_text("{not json")
+        with self.assertRaises(zapprove.Refused):
+            zapprove.enroll_passkey(self.pub, "suzuki", Phone().registration())
+
+    def test_reason_and_enrolment_required(self):
+        with self.assertRaises(zapprove.Refused):
+            zapprove.revoke(self.pub, "suzuki", "  ")
+        with self.assertRaises(zapprove.Refused):
+            zapprove.revoke(self.pub, "nobody", "left")
+        with self.assertRaises(zapprove.Refused):
+            zapprove.revoke(self.pub, "../etc", "x")
+
+    def test_browser_key_revoked_too(self):
+        k = ed25519.Ed25519PrivateKey.generate()
+        raw = k.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+        (self.pub / "sato.pub").write_bytes(raw)
+        sig = base64.b64encode(k.sign(self.digest)).decode()
+        self.assertTrue(zapprove.check(self.pub, "sato", sig, self.digest, 1, None, self.pol)[0])
+        zapprove.revoke(self.pub, "sato", "browser key leaked")
+        (self.pub / "sato.pub").write_bytes(raw)                    # put back by hand
+        self.assertEqual(zapprove.check(self.pub, "sato", sig, self.digest, 1, None, self.pol)[:2], (False, "revoked"))

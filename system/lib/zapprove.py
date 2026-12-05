@@ -7,6 +7,13 @@ Enrolled officers' keys are in /etc/zenos/approvers (root only writes there):
                         "transports"} (zenos_guardd.py --enroll-passkey)
 When both exist the passkey is used: enrolling a passkey is how an officer moves off the browser key.
 
+A lost or stolen phone (or a browser key that leaked) is revoked (zenos_guardd.py --revoke NAME --reason TEXT): the
+officer's keys move to /etc/zenos/approvers/revoked/ (kept, not deleted, for the audit) and the passkey's ID and the
+keys' fingerprints go into /etc/zenos/approvers/revoked.json. From then on that officer approves nothing, and a revoked
+key is refused for good: it cannot be enrolled again, for that officer or anyone else, and a signature made with it
+is refused even if its file is put back by hand. An officer's passkey is never replaced in place: the old one is
+revoked first, so the ledger shows the revocation and the new enrolment as two acts.
+
 A passkey signature arrives as JSON: {"passkey": 1, "credential_id", "authenticator_data", "client_data_json",
 "signature" (base64url), "attachment", "exception"}. The passkey signs the request's message itself (the digest of
 the request: which PC, which file, who, when; "decline:" + digest to decline) as the WebAuthn challenge. The facts
@@ -34,6 +41,74 @@ POLICY = Path(os.environ.get("ZENOS_APPROVAL_POLICY", "/etc/zenos/approval.json"
 
 class Refused(Exception):
     pass
+
+
+REVOKED = "revoked.json"
+NAME_RE = r"[a-z0-9_.-]{1,32}"
+
+
+def fingerprint(raw):
+    return hashlib.sha256(raw).hexdigest()[:16].upper()
+
+
+def revoked(pub_dir):
+    """{"credentials": [passkey IDs], "fingerprints": [key fingerprints], "log": [...]} (empty when none)"""
+    try:
+        r = json.loads((Path(pub_dir) / REVOKED).read_text())
+    except FileNotFoundError:
+        return {"credentials": [], "fingerprints": [], "log": []}
+    except (OSError, ValueError):
+        # a damaged list must not let a revoked key back in: nothing is enrolled or approved until it is repaired
+        raise Refused("the revocation list cannot be read")
+    if not isinstance(r, dict):
+        raise Refused("the revocation list cannot be read")
+    return {k: list(r.get(k) or []) for k in ("credentials", "fingerprints", "log")}
+
+
+def is_revoked(pub_dir, cred_id=None, fp=None):
+    r = revoked(pub_dir)
+    return (cred_id is not None and cred_id in r["credentials"]) or (fp is not None and fp in r["fingerprints"])
+
+
+def revoke(pub_dir, name, reason, now=None):
+    """take an officer's approval keys away at once (phone lost or stolen, browser key leaked, officer leaving).
+    Returns {"officer", "credentials", "fingerprints", "moved"}. Raises Refused when nothing is enrolled."""
+    import re, time
+    if not re.fullmatch(NAME_RE, str(name)):
+        raise Refused("bad officer name")
+    reason = " ".join(str(reason or "").split())[:200]
+    if not reason:
+        raise Refused("a reason is required")
+    d = Path(pub_dir)
+    files = [p for p in (d / f"{name}.passkey.json", d / f"{name}.pub") if p.exists()]
+    if not files:
+        raise Refused("not enrolled")
+    r = revoked(d)
+    creds, fps = [], []
+    for p in files:
+        if p.name.endswith(".passkey.json"):
+            k = json.loads(p.read_text())
+            creds.append(str(k["cred_id"]))
+            fps.append(fingerprint(zwebauthn.unb64u(k["public_key"])))
+        else:
+            fps.append(fingerprint(p.read_bytes()))
+    t = int(now if now is not None else time.time())
+    r["credentials"] = sorted(set(r["credentials"]) | set(creds))
+    r["fingerprints"] = sorted(set(r["fingerprints"]) | set(fps))
+    r["log"].append({"officer": name, "t": t, "reason": reason, "credentials": creds, "fingerprints": fps})
+    # the list first: if the move below fails, the keys are already refused
+    tmp = d / f".{REVOKED}.tmp"
+    tmp.write_text(json.dumps(r, sort_keys=True))
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, d / REVOKED)
+    keep = d / "revoked"
+    keep.mkdir(mode=0o700, exist_ok=True)
+    moved = []
+    for p in files:
+        dst = keep / f"{t}-{p.name}"
+        os.replace(p, dst)
+        moved.append(dst.name)
+    return {"officer": name, "credentials": creds, "fingerprints": fps, "moved": moved}
 
 
 def policy():
@@ -101,6 +176,11 @@ def check(pub_dir, name, sig, message, level=0, state=None, pol=None):
     if k == "ed25519":
         if isinstance(sig, str) and sig.lstrip().startswith("{"):
             return False, "signature", {}
+        try:
+            if is_revoked(pub_dir, fp=fingerprint((Path(pub_dir) / f"{name}.pub").read_bytes())):
+                return False, "revoked", {"key": "ed25519"}
+        except (OSError, Refused):
+            return False, "revoked", {"key": "ed25519"}
         if near_required:
             # a key in a browser cannot show that the phone was near the PC
             return False, "phone-not-near", {"key": "ed25519"}
@@ -113,6 +193,8 @@ def check(pub_dir, name, sig, message, level=0, state=None, pol=None):
             return False, "signature", {"key": "ed25519"}
     try:
         phone = json.loads((Path(pub_dir) / f"{name}.passkey.json").read_text())
+        if is_revoked(pub_dir, cred_id=phone.get("cred_id")):
+            return False, "revoked", {"key": "passkey", "credential": phone.get("cred_id")}
         # plain JSON only (no NaN or Infinity, which another parser on the way would read differently), and the
         # marker exactly the number 1 (True == 1 in Python, not in the messenger's JavaScript)
         a = json.loads(sig, parse_constant=_no_constant) if isinstance(sig, str) else sig
@@ -121,6 +203,8 @@ def check(pub_dir, name, sig, message, level=0, state=None, pol=None):
         if a.get("credential_id") != phone.get("cred_id"):
             raise ValueError("another passkey")
         ad, cdj, s = (zwebauthn.unb64u(a[x]) for x in ("authenticator_data", "client_data_json", "signature"))
+    except Refused:
+        return False, "revoked", {"key": "passkey"}
     except (OSError, ValueError, KeyError, TypeError):
         return False, "signature", {"key": "passkey"}
     cf = _counter_file(state)
@@ -177,18 +261,30 @@ def ledger_fields(facts):
 
 
 def enroll_passkey(pub_dir, name, reg):
-    """write an officer's passkey (the result of zwebauthn.register) as their approval key"""
+    """write an officer's passkey (the result of zwebauthn.register) as their approval key. Refused when the passkey
+    was revoked, or when the officer already has a passkey (revoke it first, so the ledger shows both acts). A
+    browser key the officer had stays in place and stops signing (moving off the browser key)."""
     import re
-    if not re.fullmatch(r"[a-z0-9_.-]{1,32}", str(name)):
+    if not re.fullmatch(NAME_RE, str(name)):
         raise Refused("bad officer name")
     need = ("cred_id", "public_key", "alg", "rp_id", "origin")
     if not isinstance(reg, dict) or any(k not in reg for k in need):
         raise Refused("not a passkey registration")
-    zwebauthn.unb64u(reg["public_key"])
+    fp = fingerprint(zwebauthn.unb64u(reg["public_key"]))
     d = Path(pub_dir)
+    if is_revoked(d, cred_id=str(reg["cred_id"]), fp=fp):
+        raise Refused("this passkey was revoked and cannot be enrolled again")
+    if (d / f"{name}.passkey.json").exists():
+        raise Refused("this officer already has a passkey; revoke it first (--revoke)")
+    for other in d.glob("*.passkey.json") if d.is_dir() else []:
+        try:
+            if json.loads(other.read_text()).get("cred_id") == reg["cred_id"]:
+                raise Refused("this passkey is already enrolled for another officer")
+        except (OSError, ValueError):
+            continue
     d.mkdir(parents=True, exist_ok=True)
     tmp = d / f".{name}.passkey.json.tmp"
     tmp.write_text(json.dumps({k: reg[k] for k in need + ("count", "transports") if k in reg}))
     os.chmod(tmp, 0o644)
     os.replace(tmp, d / f"{name}.passkey.json")
-    return hashlib.sha256(zwebauthn.unb64u(reg["public_key"])).hexdigest()[:16].upper()
+    return fp

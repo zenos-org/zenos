@@ -930,6 +930,9 @@ def handle(msg):
         sig = str(msg.get("sig", ""))
         sig_ok, why, facts = zapprove.check(PUB, who, sig, digest if op == "approve" else b"decline:" + digest,
                                             r.get("level", 0), state=Path(REQ).parent / "approver-counters.json")
+        if not sig_ok and why == "revoked":
+            log(event="approve-refused", request=rid, approver=who, reason="revoked")
+            return {"ok": False, "message": "This approval key was revoked. Nothing was recorded."}
         if not sig_ok and why == "phone-not-near":
             log(event="approve-refused", request=rid, approver=who, reason="phone-not-near")
             return {"ok": False, "message": f"An L{r.get('level')} request must be approved on the PC's screen, with your "
@@ -1021,24 +1024,43 @@ def enroll_demo():
 def enroll(name, key_b64):
     """install one officer's device key (shown in ZENOS Messages → Settings → Approval key). Run as root."""
     import re
-    if not re.fullmatch(r"[a-z0-9_.-]{1,32}", name):
+    if not re.fullmatch(zapprove.NAME_RE, name):
         sys.exit("The name must be the officer's account name (lowercase letters, digits, . _ -).")
     try:
         raw = base64.b64decode(key_b64, validate=True)
         Ed25519PublicKey.from_public_bytes(raw)
     except Exception:
         sys.exit("That is not an Ed25519 public key. Copy the whole line from the officer's Settings → Approval key.")
+    fp = zapprove.fingerprint(raw)
+    try:
+        if zapprove.is_revoked(PUB, fp=fp):
+            sys.exit("This key was revoked and cannot be enrolled again. The officer makes a new key.")
+    except zapprove.Refused as e:
+        sys.exit(f"Nothing was enrolled: {e}.")
     PUB.mkdir(parents=True, exist_ok=True)
     os.chmod(PUB, 0o755)
     dst = PUB / f"{name}.pub"
-    old = dst.read_bytes() if dst.exists() else None
+    if dst.exists() and dst.read_bytes() != raw:
+        sys.exit(f"{name} already has a key. Revoke it first (--revoke {name} --reason ...), "
+                 "so the ledger shows the old key taken away before the new one is enrolled.")
     tmp = PUB / f".{name}.pub.tmp"
     tmp.write_bytes(raw)
     os.chmod(tmp, 0o644)
     os.replace(tmp, dst)
-    fp = hashlib.sha256(raw).hexdigest()[:16].upper()
-    log(event="officer-enrolled", officer=name, fingerprint=fp, replaced=old is not None and old != raw)
+    log(event="officer-enrolled", officer=name, fingerprint=fp, key="ed25519")
     print(f"enrolled {name} · fingerprint {' '.join(fp[i:i + 4] for i in range(0, 16, 4))}")
+
+
+def revoke(name, reason):
+    """take an officer's approval keys away at once (phone lost or stolen, key leaked, officer leaving). Run as root."""
+    try:
+        r = zapprove.revoke(PUB, name, reason)
+    except zapprove.Refused as e:
+        sys.exit(f"Nothing was revoked: {e}.")
+    log(event="officer-revoked", officer=name, reason=" ".join(str(reason).split())[:200],
+        credentials=r["credentials"], fingerprints=r["fingerprints"])
+    print(f"revoked {name}: {len(r['fingerprints'])} key(s). From now on this officer approves nothing, and these keys "
+          "can never be enrolled again. To give the officer approval again, enrol a new key (a new passkey).")
 
 
 def main():
@@ -1046,13 +1068,17 @@ def main():
         # the officer's passkey, as ZENOS Messages → Settings → Approval key shows it after "Use a passkey"
         try:
             fp = zapprove.enroll_passkey(PUB, sys.argv[2], json.loads(base64.b64decode(sys.argv[3]).decode()))
-        except (ValueError, zapprove.Refused) as e:
+        except zapprove.Refused as e:
+            sys.exit(f"Nothing was enrolled: {e}.")
+        except ValueError as e:
             sys.exit(f"That is not a passkey registration ({e}). Copy the whole line from the officer's Settings → Approval key.")
         log(event="officer-enrolled", officer=sys.argv[2], fingerprint=fp, key="passkey")
         print(f"enrolled {sys.argv[2]} (passkey) · fingerprint {' '.join(fp[i:i + 4] for i in range(0, 16, 4))}")
         sys.exit(0)
     if len(sys.argv) == 4 and sys.argv[1] == "--enroll":
         return enroll(sys.argv[2], sys.argv[3])
+    if len(sys.argv) == 5 and sys.argv[1] == "--revoke" and sys.argv[3] == "--reason":
+        return revoke(sys.argv[2], sys.argv[4])
     if len(sys.argv) > 1 and sys.argv[1] == "--enroll-demo":
         init_user()
         return enroll_demo()

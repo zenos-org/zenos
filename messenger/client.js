@@ -640,7 +640,9 @@ function guardd(msg) {
     c.on("error", () => resolve({ ok: false, message: "The guard is not running on this PC." }));
   });
 }
-const officers = () => { try { return fs.readdirSync(APPROVERS).filter((f) => f.endsWith(".pub")).map((f) => f.slice(0, -4)); } catch { return []; } };
+// officers with a browser key (.pub) or a passkey (.passkey.json): an officer enrolled with a passkey only must get
+// requests too; a revoked officer's keys are moved out of the folder, so they get none
+const officers = () => { try { return [...new Set(fs.readdirSync(APPROVERS).filter((f) => f.endsWith(".pub") || f.endsWith(".passkey.json")).map((f) => f.endsWith(".pub") ? f.slice(0, -4) : f.slice(0, -13)))].sort(); } catch { return []; } };
 // the same path carries the requester's own requests: opening a file above their level, and pre-filed operations
 const UREQ = path.join(HOME, ".local/share/zenos/requests");
 const ZENOS_PY = ["/usr/share/zenos/bin/zenos.py", path.join(__dirname, "..", "bin", "zenos.py"), path.join(HOME, ".local/share/zenos/bin/zenos.py")].find((p) => fs.existsSync(p));

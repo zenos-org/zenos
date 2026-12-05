@@ -50,7 +50,29 @@ approves such requests. `"exceptions": true` lets an officer approve from afar (
 saying so; every such approval is written to the ledger as "approval-exception". Proved: when nearness is required
 and exceptions are off, a phone that was not near never approves (`far_refused`).
 
-## If the phone is lost (proposal, not built)
+## If the phone is lost
+
+Built: the lost phone's passkey is revoked at once, as root on each PC the officer approves for:
+
+    zenos_guardd.py --revoke NAME --reason "phone lost on 5 December"
+
+From then on the officer approves nothing. The keys move to `/etc/zenos/approvers/revoked/` (kept for the audit, not
+deleted), and the passkey's ID and the keys' fingerprints go into `/etc/zenos/approvers/revoked.json`. A revoked key
+is refused for good: it cannot be enrolled again, for that officer or for anyone else, and a signature made with it is
+refused even if its file is put back by hand. If the list itself is damaged, nothing is enrolled until it is repaired.
+The revocation is written to the ledger (`officer-revoked`, with the reason, the passkey's ID and the fingerprints).
+
+An officer's passkey is never replaced in place: enrolling a second passkey for an officer who still has one is
+refused, so a replacement always shows in the ledger as two acts, the revocation and the new enrolment. The same
+holds for browser keys. Moving from a browser key to a passkey stays as it was (the browser key stops signing).
+
+The officer gets approval back with a new phone: they make a new passkey ("Use a passkey") and the administrator
+enrols it (`--enroll-passkey`).
+
+### Not built yet: getting back in without the administrator alone
+
+So that one administrator cannot hand an officer's approval to a new phone by themselves, the plan below adds a
+second officer's approval and the PC's own copy.
 
 Following the direction set on 27 October 2026 (no spare keys to keep in a drawer; a copy kept on the PC in a
 different form, opened with the face; the messenger's keys and the approval key thought of together):
