@@ -66,13 +66,25 @@ An officer's passkey is never replaced in place: enrolling a second passkey for 
 refused, so a replacement always shows in the ledger as two acts, the revocation and the new enrolment. The same
 holds for browser keys. Moving from a browser key to a passkey stays as it was (the browser key stops signing).
 
-The officer gets approval back with a new phone: they make a new passkey ("Use a passkey") and the administrator
-enrols it (`--enroll-passkey`).
+The officer gets approval back with a new phone, and one administrator cannot do that alone:
 
-### Not built yet: getting back in without the administrator alone
+1. The administrator files the request: `zenos_guardd.py --request-reenrol NAME`.
+2. The officer stands at their own PC and opens My requests in ZENOS Messages; the request is there with its
+   match code.
+3. Another officer approves it there ("An officer is here"), on the PC's screen with their phone near it. This is
+   required whatever the approval policy says, and a browser key cannot do it. The officer whose key was revoked
+   cannot approve their own request.
+4. The officer makes a new passkey ("Use a passkey"), and the administrator enrols it with the approved request:
+   `zenos_guardd.py --enroll-passkey NAME LINE --approved REQUEST`. The request enrols one key, once.
 
-So that one administrator cannot hand an officer's approval to a new phone by themselves, the plan below adds a
-second officer's approval and the PC's own copy.
+The ledger has each step: `officer-revoked`, `reenrol-requested`, the approval, and `officer-enrolled` with the
+request. A first enrolment (an officer who never had a key revoked) needs no request. When no other officer is
+enrolled on the PC, nobody can approve, so the administrator enrols the new key alone and the ledger marks it
+`without_second_officer`.
+
+### Not built yet: the PC's own copy
+
+So that the officer's messenger identity also survives a lost phone, the plan below keeps a copy on the PC.
 
 Following the direction set on 27 October 2026 (no spare keys to keep in a drawer; a copy kept on the PC in a
 different form, opened with the face; the messenger's keys and the approval key thought of together):

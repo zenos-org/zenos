@@ -929,14 +929,16 @@ def handle(msg):
         digest = Z.request_digest(r)
         sig = str(msg.get("sig", ""))
         sig_ok, why, facts = zapprove.check(PUB, who, sig, digest if op == "approve" else b"decline:" + digest,
-                                            r.get("level", 0), state=Path(REQ).parent / "approver-counters.json")
+                                            r.get("level", 0), state=Path(REQ).parent / "approver-counters.json",
+                                            pol=REENROL_POLICY if r.get("kind") == "reenrol" else None)
         if not sig_ok and why == "revoked":
             log(event="approve-refused", request=rid, approver=who, reason="revoked")
             return {"ok": False, "message": "This approval key was revoked. Nothing was recorded."}
         if not sig_ok and why == "phone-not-near":
             log(event="approve-refused", request=rid, approver=who, reason="phone-not-near")
-            return {"ok": False, "message": f"An L{r.get('level')} request must be approved on the PC's screen, with your "
-                                            "phone near it (scan the QR code the PC shows). Nothing was recorded."}
+            return {"ok": False, "message": ("Giving an officer approval again" if r.get("kind") == "reenrol"
+                                             else f"An L{r.get('level')} request") + " must be approved on the PC's "
+                                            "screen, with your phone near it (scan the QR code the PC shows). Nothing was recorded."}
         if sig_ok and facts.get("exception"):
             log(event="approval-exception", request=rid, approver=who, level=r.get("level"), kind="remote")
         if op == "approve" and int(r.get("code_tries", 0) or 0) >= MAX_CODE_TRIES:
@@ -1021,7 +1023,7 @@ def enroll_demo():
     print(f"enrolled {n} officer key(s) into {PUB}")
 
 
-def enroll(name, key_b64):
+def enroll(name, key_b64, rid=None, unapproved=False):
     """install one officer's device key (shown in ZENOS Messages → Settings → Approval key). Run as root."""
     import re
     if not re.fullmatch(zapprove.NAME_RE, name):
@@ -1047,7 +1049,8 @@ def enroll(name, key_b64):
     tmp.write_bytes(raw)
     os.chmod(tmp, 0o644)
     os.replace(tmp, dst)
-    log(event="officer-enrolled", officer=name, fingerprint=fp, key="ed25519")
+    log(event="officer-enrolled", officer=name, fingerprint=fp, key="ed25519",
+        **({"reenrol_request": rid} if rid else {}), **({"without_second_officer": True} if unapproved else {}))
     print(f"enrolled {name} · fingerprint {' '.join(fp[i:i + 4] for i in range(0, 16, 4))}")
 
 
@@ -1063,20 +1066,105 @@ def revoke(name, reason):
           "can never be enrolled again. To give the officer approval again, enrol a new key (a new passkey).")
 
 
+REENROL_LEVEL = 3          # a re-enrolment is approved like an L3 request, always on the PC's screen with the phone near
+REENROL_POLICY = {"near_from_level": 1, "exceptions": False}
+
+
+def request_reenrol(name):
+    """file the request to give an officer whose key was revoked approval again (run as root). The officer stands at
+    their own PC: the request shows in their My requests with its match code, and another officer approves it there
+    with their phone near the PC ("An officer is here"). Then the administrator enrols the new key with --approved."""
+    import re
+    if not re.fullmatch(zapprove.NAME_RE, name):
+        sys.exit("The name must be the officer's account name.")
+    try:
+        if not zapprove.was_revoked(PUB, name):
+            sys.exit(f"{name} has no revoked key. A first enrolment needs no request.")
+    except zapprove.Refused as e:
+        sys.exit(f"Nothing was filed: {e}.")
+    if zapprove.enrolled(PUB, name):
+        sys.exit(f"{name} already has a key.")
+    others = [o for o in roster() if o != name]
+    if not others:
+        sys.exit("No other officer is enrolled on this PC, so nobody can approve. Enrol the new key directly; the ledger "
+                 "records it as made without a second officer.")
+    REQ.mkdir(parents=True, exist_ok=True)
+    rid = time.strftime("%Y%m%d-%H%M%S") + "-" + os.urandom(2).hex()
+    code = f"{int.from_bytes(os.urandom(2), 'big') % 10000:04d}"
+    r = {"id": rid, "kind": "reenrol", "requester": name, "level": REENROL_LEVEL, "label": Z.LABEL[REENROL_LEVEL],
+         "reason": f"Give {name} approval again with a new phone (the old key was revoked)",
+         "created": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "required": 0,
+         "code": code, "status": "pending", "approvals": [], "scope": {"officer": name}}
+    r["required"] = zdecide.release_required(roster(), name, REENROL_LEVEL)
+    write_json(REQ / f"{rid}.json", r)
+    log(event="reenrol-requested", officer=name, request=rid, required=r["required"])
+    print(f"request {rid} filed for {name}: {r['required']} approval(s) needed. {name} opens My requests on their PC; "
+          f"another officer approves there with their phone near the PC (match code {code}). Then run "
+          f"--enroll-passkey {name} LINE --approved {rid}")
+
+
+def reenrol_gate(name, rid, mark=False):
+    """None when a key may be enrolled for `name`; else the reason it may not. With mark, the approved request is
+    marked used (after the key was enrolled), so it cannot enrol a second key."""
+    try:
+        if not zapprove.was_revoked(PUB, name):
+            return None                                      # a first enrolment: the administrator alone, as before
+    except zapprove.Refused as e:
+        return str(e)
+    if not [o for o in roster() if o != name]:
+        return None                                          # nobody else could approve; the ledger says so
+    if not rid:
+        return (f"{name} had a key revoked: another officer must approve the new one. File the request with "
+                f"--request-reenrol {name}, then enrol with --approved REQUEST")
+    rp = REQ / f"{os.path.basename(rid)}.json"
+    try:
+        r = json.loads(rp.read_text())
+    except (OSError, ValueError):
+        return "unknown request"
+    if r.get("kind") != "reenrol" or (r.get("scope") or {}).get("officer") != name:
+        return "that request is not for re-enrolling " + name
+    if r.get("status") != "pending":
+        return "that request was already used or decided"
+    ok, approvers = verified(r)
+    if not ok:
+        return f"that request is not approved yet ({len(r.get('approvals', []))}/{r.get('required')})"
+    if mark:
+        r.update(status="used", used=time.strftime("%Y-%m-%dT%H:%M:%S%z"), approved_by=sorted(approvers))
+        write_json(rp, r)
+    return None
+
+
 def main():
-    if len(sys.argv) == 4 and sys.argv[1] == "--enroll-passkey":
+    args = sys.argv[1:]
+    rid = None
+    if len(args) == 5 and args[3] == "--approved":
+        rid, args = args[4], args[:3]
+    if len(args) == 3 and args[0] in ("--enroll-passkey", "--enroll"):
+        why = reenrol_gate(args[1], rid)
+        if why:
+            sys.exit(f"Nothing was enrolled: {why}.")
+        unapproved = not rid and zapprove.was_revoked(PUB, args[1])
+    if len(args) == 3 and args[0] == "--enroll-passkey":
         # the officer's passkey, as ZENOS Messages → Settings → Approval key shows it after "Use a passkey"
         try:
-            fp = zapprove.enroll_passkey(PUB, sys.argv[2], json.loads(base64.b64decode(sys.argv[3]).decode()))
+            fp = zapprove.enroll_passkey(PUB, args[1], json.loads(base64.b64decode(args[2]).decode()))
         except zapprove.Refused as e:
             sys.exit(f"Nothing was enrolled: {e}.")
         except ValueError as e:
             sys.exit(f"That is not a passkey registration ({e}). Copy the whole line from the officer's Settings → Approval key.")
-        log(event="officer-enrolled", officer=sys.argv[2], fingerprint=fp, key="passkey")
-        print(f"enrolled {sys.argv[2]} (passkey) · fingerprint {' '.join(fp[i:i + 4] for i in range(0, 16, 4))}")
+        log(event="officer-enrolled", officer=args[1], fingerprint=fp, key="passkey",
+            **({"reenrol_request": rid} if rid else {}), **({"without_second_officer": True} if unapproved else {}))
+        if rid:
+            reenrol_gate(args[1], rid, mark=True)
+        print(f"enrolled {args[1]} (passkey) · fingerprint {' '.join(fp[i:i + 4] for i in range(0, 16, 4))}")
         sys.exit(0)
-    if len(sys.argv) == 4 and sys.argv[1] == "--enroll":
-        return enroll(sys.argv[2], sys.argv[3])
+    if len(args) == 3 and args[0] == "--enroll":
+        enroll(args[1], args[2], rid, unapproved)
+        if rid:
+            reenrol_gate(args[1], rid, mark=True)
+        return
+    if len(args) == 2 and args[0] == "--request-reenrol":
+        return request_reenrol(args[1])
     if len(sys.argv) == 5 and sys.argv[1] == "--revoke" and sys.argv[3] == "--reason":
         return revoke(sys.argv[2], sys.argv[4])
     if len(sys.argv) > 1 and sys.argv[1] == "--enroll-demo":

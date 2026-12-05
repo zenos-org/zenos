@@ -70,6 +70,12 @@ def is_revoked(pub_dir, cred_id=None, fp=None):
     return (cred_id is not None and cred_id in r["credentials"]) or (fp is not None and fp in r["fingerprints"])
 
 
+def was_revoked(pub_dir, name):
+    """has this officer had a key revoked before? Then a new key needs another officer's approval (zenos_guardd.py
+    --request-reenrol), so one administrator cannot give the officer's approval to a new phone alone"""
+    return any(isinstance(e, dict) and e.get("officer") == name for e in revoked(pub_dir)["log"])
+
+
 def revoke(pub_dir, name, reason, now=None):
     """take an officer's approval keys away at once (phone lost or stolen, browser key leaked, officer leaving).
     Returns {"officer", "credentials", "fingerprints", "moved"}. Raises Refused when nothing is enrolled."""

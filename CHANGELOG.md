@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Giving an officer approval again after a revocation needs another officer: the request (`--request-reenrol NAME`) is approved on the officer's own PC with the approving officer's phone near it, and the new key is enrolled with `--approved REQUEST`, once. One administrator can no longer hand an officer's approval to a new phone alone.
 - Approval keys can be revoked (`zenos_guardd.py --revoke NAME --reason TEXT`) when a phone is lost or a key leaks: the officer approves nothing from then on, and a revoked key can never be enrolled again or count, even if its file is put back. A passkey is never replaced in place (revoke first). Officers enrolled with a passkey only now receive requests in ZENOS Messages (they were left out). See docs/PHONE_KEYS.md.
 
 ## 0.2.3 Developer Preview (published 2026-11-28)
