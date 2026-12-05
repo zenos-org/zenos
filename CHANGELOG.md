@@ -2,8 +2,8 @@
 
 ## Unreleased
 
-
 - Approval keys can be revoked (`zenos_guardd.py --revoke NAME --reason TEXT`) when a phone is lost or a key leaks: the officer approves nothing from then on, and a revoked key can never be enrolled again or count, even if its file is put back. A passkey is never replaced in place (revoke first). Officers enrolled with a passkey only now receive requests in ZENOS Messages (they were left out). See docs/PHONE_KEYS.md.
+
 ## 0.2.3 Developer Preview (published 2026-11-28)
 
 Two Debian security updates published after 0.2.2 was built, now in the image:
