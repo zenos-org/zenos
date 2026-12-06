@@ -561,7 +561,7 @@ def http_fetch(url, machine, chain, at, timeout=15):
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("peer audit nodes must be reached over https")
     q = f"{url.rstrip('/')}/v1/status/{machine}/{chain}" + (f"?at={int(at)}" if at is not None else "")
-    ctx = ztls.client_context() if u.scheme == "https" else None
+    ctx = ztls.internal_context() if u.scheme == "https" else None
     with urllib.request.urlopen(q, timeout=timeout, context=ctx) as r:
         return json.loads(r.read())
 

@@ -182,7 +182,7 @@ def fetch(node, sha, timeout=15):
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("audit nodes must be reached over https")
     with urllib.request.urlopen(node["url"].rstrip("/") + f"/v1/release/{sha}", timeout=timeout,
-                                context=ztls.client_context() if u.scheme == "https" else None) as r:
+                                context=ztls.internal_context() if u.scheme == "https" else None) as r:
         a = json.loads(r.read())
     Ed25519PublicKey.from_public_bytes(base64.b64decode(node["pub"])).verify(base64.b64decode(a["sig"]),
                                                                              canon(a["release"]))

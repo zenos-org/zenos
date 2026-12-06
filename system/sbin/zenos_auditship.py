@@ -152,7 +152,7 @@ def post(url, body, key=None):
         hdr["X-Zenos-Proof"] = f"{t} {nonce} {base64.b64encode(key.sign(text)).decode()}"
     req = urllib.request.Request(url.rstrip("/") + "/v1/batch", data=data, headers=hdr, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=20, context=ztls.client_context() if u.scheme == "https" else None) as r:
+        with urllib.request.urlopen(req, timeout=20, context=ztls.internal_context() if u.scheme == "https" else None) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")

@@ -195,7 +195,7 @@ def http_peer(name, url, pub_b64=None, timeout=10):
                                      headers={"Content-Type": "application/json"}, method="POST")
         try:
             with urllib.request.urlopen(req, timeout=timeout,
-                                        context=ztls.client_context() if u.scheme == "https" else None) as r:
+                                        context=ztls.internal_context() if u.scheme == "https" else None) as r:
                 return json.loads(r.read())
         except urllib.error.HTTPError as e:
             try:

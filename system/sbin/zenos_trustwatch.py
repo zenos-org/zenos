@@ -22,7 +22,9 @@ import base64, hashlib, json, os, re, shutil, ssl, subprocess, sys, time, urllib
 
 # the ZENOS library is ../lib/zenos beside this program (/usr/lib/zenos, root-owned)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import zdistrust
+import ztls                                                       # noqa: E402  TLS の決まり
 
 _T = os.environ.get("ZENOS_TRUST_DIR")           # tests: keep every file the agent writes in one folder
 OUT = _T + "/trust.json" if _T else "/run/zenos/trust.json"
@@ -409,7 +411,7 @@ def canonical(o):
 
 def fetch(url, limit=8 << 20):
     req = urllib.request.Request(url, headers={"User-Agent": "ZENOS-trustwatch/1"})
-    with urllib.request.urlopen(req, timeout=60) as r:
+    with urllib.request.urlopen(req, timeout=60, context=ztls.url_context(url)) as r:
         return r.read(limit)
 
 
@@ -519,6 +521,7 @@ def publish(st, stores, local, feed, fix, now):
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768（Mozilla の配布は対応済み）
     once = "--once" in sys.argv
     st = load(STATE, {})
     st.setdefault("alerts", [])

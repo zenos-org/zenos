@@ -92,7 +92,7 @@ class NodeAudit:
             req.add_header("X-Zenos-Time", str(t))
             req.add_header("X-Zenos-Sig", base64.b64encode(self.signer.sign(f"GET {path} {t}".encode())).decode())
         with urllib.request.urlopen(req, timeout=10,
-                                    context=ztls.client_context() if u.scheme == "https" else None) as r:
+                                    context=ztls.internal_context() if u.scheme == "https" else None) as r:
             return json.loads(r.read())
 
     def _signed(self, path, field):

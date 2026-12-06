@@ -13,7 +13,9 @@ from collections import defaultdict, deque
 
 # the ZENOS library is ../lib/zenos beside this program (/usr/lib/zenos, root-owned)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import zconf
+import ztls                        # noqa: E402  TLS の決まり
 import zdecide                     # the egress counter itself (proved: formal/ZenosFormal/Egress.lean)
 try:
     import zalarm
@@ -349,7 +351,7 @@ def ask_model(inc):
                                  data=json.dumps(body).encode(),
                                  headers={"content-type": "application/json", "x-api-key": c["apiKey"],
                                           "anthropic-version": "2023-06-01"})
-    out = json.load(urllib.request.urlopen(req, timeout=20))
+    out = json.load(urllib.request.urlopen(req, timeout=20, context=ztls.url_context(req.full_url)))
     text = "".join(b.get("text", "") for b in out.get("content", []))
     d = json.loads(text[text.find("{"): text.rfind("}") + 1])
     return d.get("action"), d.get("reason", ""), "model"
@@ -604,6 +606,7 @@ def open_flag_watch():
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768（AI の窓口は対応済み）
     ensure_out_chain()
     threading.Thread(target=firewall_watch, daemon=True).start()
     threading.Thread(target=_heartbeat, daemon=True).start()

@@ -10,6 +10,10 @@ Configuration (audit node: "notify" in its config file; key service: --notify-ur
   {"url": "http://127.0.0.1:8790/api/send", "to": ["sato.01", "tanaka.02"], "level": 1}
 """
 import json, queue, threading, time, urllib.request
+try:
+    from . import ztls
+except ImportError:
+    import ztls
 from urllib.parse import urlparse
 
 TEXT = {
@@ -87,7 +91,7 @@ class Notifier:
     def _send(self, to, text):
         r = urllib.request.Request(self.url, method="POST", headers={"Content-Type": "application/json"},
                                    data=json.dumps({"to": to, "text": text, "level": self.level}).encode())
-        with urllib.request.urlopen(r, timeout=15) as a:
+        with urllib.request.urlopen(r, timeout=15, context=ztls.internal_url_context(self.url)) as a:
             ans = json.loads(a.read() or b"{}")
         if not ans.get("ok"):
             raise RuntimeError(str(ans.get("error") or "not sent"))

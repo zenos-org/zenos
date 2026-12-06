@@ -17,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 POLICY = os.environ.get("ZENOS_TLS_POLICY", "/etc/zenos/tls.json")
 CNF_DIRS = [os.path.join(HERE, "tls"), "/usr/lib/zenos/tls"]
 GROUPS_STRICT = "X25519MLKEM768"
+CA = os.environ.get("ZENOS_TLS_CA", "/etc/zenos/tls/ca.crt")   # 自前の認証局（zenos_tlsca.py）の証明書
 GROUPS_TRANSITION = "X25519MLKEM768:X25519"
 
 
@@ -107,6 +108,17 @@ def client_context(cafile=None):
     ctx.minimum_version = ssl.TLSVersion.TLSv1_3
     ctx.maximum_version = ssl.TLSVersion.TLSv1_3
     return ctx
+
+
+def internal_context():
+    """ZENOS 同士（鍵サービス、監査ノード、データの受け渡し、更新記録）の送り側。自前の認証局の証明書
+    （/etc/zenos/tls/ca.crt）があればそれだけを信頼し、公開の認証局が出した証明書では相手と認めない。
+    自前の認証局は P-384 しか出さないので、相手の証明書も P-384 に限られる"""
+    return client_context(CA if os.path.exists(CA) else None)
+
+
+def internal_url_context(url):
+    return internal_context() if str(url).lower().startswith("https:") else None
 
 
 def url_context(url, cafile=None):

@@ -125,6 +125,17 @@ class Tls(unittest.TestCase):
             ztls.client_context()
         self.assertIsNone(ztls.url_context("http://127.0.0.1:1/"))
 
+    def test_internal_peers_trust_only_the_zenos_ca(self):
+        from unittest import mock
+        with mock.patch.object(ztls, "active", lambda: True):
+            with mock.patch.object(ztls, "CA", self.d + "/ca/ca.crt"):
+                own = ztls.internal_context()
+            self.assertEqual(len(own.get_ca_certs()), 1)                 # only the ZENOS CA, no public roots
+            self.assertEqual(own.get_ca_certs()[0]["subject"], ((("commonName", "ZENOS internal CA"),),))
+            with mock.patch.object(ztls, "CA", "/nonexistent/ca.crt"):
+                self.assertIsNone(ztls.internal_url_context("http://127.0.0.1:1/"))
+                self.assertIsNotNone(ztls.internal_url_context("https://example.org/"))
+
     def test_old_openssl_is_refused(self):
         from unittest import mock
         with mock.patch.object(ztls, "active", lambda: True), \

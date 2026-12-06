@@ -147,7 +147,7 @@ def _post(url, path, body, timeout=20):
                                  method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout,
-                                    context=ztls.client_context() if u.scheme == "https" else None) as r:
+                                    context=ztls.internal_context() if u.scheme == "https" else None) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:
