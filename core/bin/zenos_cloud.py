@@ -4,6 +4,11 @@ Media is streamed through a local proxy on 127.0.0.1 so the page never sees keys
 import os, json, hmac, hashlib, datetime, secrets, threading, base64, urllib.request, urllib.parse, urllib.error, ssl
 import xml.etree.ElementTree as ET
 import mimetypes
+import sys
+for _lib in ("/usr/lib/zenos", os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "system", "lib")):
+    if os.path.isdir(_lib) and _lib not in sys.path:
+        sys.path.append(_lib)
+import ztls                                                       # noqa: E402  TLS の決まり
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 HOME = os.path.expanduser("~")
@@ -113,7 +118,7 @@ def _s3_url(a, key="", query=""):
 
 
 def _open(req, timeout=20):
-    return urllib.request.urlopen(req, timeout=timeout, context=ssl.create_default_context())
+    return urllib.request.urlopen(req, timeout=timeout, context=ztls.client_context())
 
 
 def _s3_ls(a, path):

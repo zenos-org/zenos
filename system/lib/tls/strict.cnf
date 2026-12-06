@@ -1,0 +1,14 @@
+# ZENOS の TLS 設定（system/lib/ztls.py が OPENSSL_CONF で読ませる）。量子に耐えない鍵交換だけの相手は拒否する（初期値）
+openssl_conf = zenos_init
+
+[zenos_init]
+ssl_conf = zenos_ssl
+
+[zenos_ssl]
+system_default = zenos_tls
+
+[zenos_tls]
+MinProtocol = TLSv1.3
+MaxProtocol = TLSv1.3
+Groups = X25519MLKEM768
+SignatureAlgorithms = ECDSA+SHA384:ECDSA+SHA512:ECDSA+SHA256:ed25519:RSA-PSS+SHA384:RSA-PSS+SHA256:RSA-PSS+SHA512

@@ -31,6 +31,10 @@ install -m 644 "$SRC/system/lib/zkeysvc.py" "$SRC/system/lib/zwebauthn.py" "$G/a
 echo "== ZENOS Data peers (key and storage peers for servers' records)"
 install -m 755 "$SRC/system/sbin/zenos_datapeer.py" "$G/audit/"
 install -m 644 "$SRC/system/lib/zdata.py" "$G/audit/"
+# TLS の決まり（TLS 1.3 のみ・X25519MLKEM768・ECDSA P-384）と自前の認証局
+install -m 644 "$SRC/system/lib/ztls.py" "$G/audit/"
+install -d "$G/audit/tls" && install -m 644 "$SRC"/system/lib/tls/*.cnf "$G/audit/tls/"
+install -m 755 "$SRC/system/sbin/zenos_tlsca.py" "$G/audit/"
 # the proven chain check (formal/), built the same way as for the zenos package
 LAKE="${LAKE:-$(command -v lake || echo /opt/lean/lean-4.34.1-linux/bin/lake)}"
 [ -x "$LAKE" ] || { echo "Lean 4 (lake) is needed to build zenos-decide: docs/FORMAL_VERIFICATION.md" >&2; exit 1; }

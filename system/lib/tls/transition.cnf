@@ -1,0 +1,14 @@
+# ZENOS の TLS 設定（system/lib/ztls.py が OPENSSL_CONF で読ませる）。移行期間：X25519MLKEM768 を第一に、X25519 だけの相手も受け付ける（/etc/zenos/tls.json の allow_classical_kex）
+openssl_conf = zenos_init
+
+[zenos_init]
+ssl_conf = zenos_ssl
+
+[zenos_ssl]
+system_default = zenos_tls
+
+[zenos_tls]
+MinProtocol = TLSv1.3
+MaxProtocol = TLSv1.3
+Groups = X25519MLKEM768:X25519
+SignatureAlgorithms = ECDSA+SHA384:ECDSA+SHA512:ECDSA+SHA256:ed25519:RSA-PSS+SHA384:RSA-PSS+SHA256:RSA-PSS+SHA512

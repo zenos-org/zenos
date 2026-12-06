@@ -21,6 +21,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+try:
+    from . import ztls                                              # TLS の決まり
+except ImportError:
+    import ztls
 
 CONF = Path(os.environ.get("ZENOS_SUPPLY_CONF", "/etc/zenos/supply.json"))
 KEYS = Path(os.environ.get("ZENOS_RELEASE_KEYS", "/etc/zenos/release-keys"))
@@ -178,7 +182,7 @@ def fetch(node, sha, timeout=15):
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("audit nodes must be reached over https")
     with urllib.request.urlopen(node["url"].rstrip("/") + f"/v1/release/{sha}", timeout=timeout,
-                                context=ssl.create_default_context() if u.scheme == "https" else None) as r:
+                                context=ztls.client_context() if u.scheme == "https" else None) as r:
         a = json.loads(r.read())
     Ed25519PublicKey.from_public_bytes(base64.b64decode(node["pub"])).verify(base64.b64decode(a["sig"]),
                                                                              canon(a["release"]))

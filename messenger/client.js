@@ -459,14 +459,15 @@ async function ingest(fromAcc, m) {
         recordMsg(hist[hist.length - 1]);
         const nm = String((PEOPLE[e.from] || { name: e.from }).name).split(" · ")[0];
         const mention = new RegExp("@(" + ACC + "|here|channel)\\b", "i").test(m.text || "");
-        const bodyTxt = m.level <= 2 ? String(m.text).slice(0, 140) : `🔒 L${m.level} message. Open ZENOS to read it.`;
+        // 通知は各社の通知サーバを通り、その暗号（RFC 8291、P-256）は量子計算機に耐えない。本文はどの階層でも載せない
+        const bodyTxt = m.level <= 2 ? "New message. Open ZENOS to read it." : `🔒 L${m.level} message. Open ZENOS to read it.`;
         pushAll({ title: (mention ? "@ " : "") + nm + (m.ch ? " · #" + m.ch : ""), body: bodyTxt, tag: m.id || undefined, red: m.ch === "alerts" },
                 { urgency: mention || m.ch === "alerts" ? "high" : "normal" }).catch(() => {});
       }
       if (m.kind === "event" && m.ev) {
         recordMsg(hist[hist.length - 1]);
         const nm = String((PEOPLE[e.from] || { name: e.from }).name).split(" · ")[0];
-        pushAll({ title: "📅 " + nm + (m.ch ? " · #" + m.ch : ""), body: m.level <= 2 ? `${m.ev.title} — ${m.ev.date} ${m.ev.start || ""}` : `🔒 L${m.level} event. Open ZENOS to see it.`, tag: m.id || undefined }).catch(() => {});
+        pushAll({ title: "📅 " + nm + (m.ch ? " · #" + m.ch : ""), body: m.level <= 2 ? "New event. Open ZENOS to see it." : `🔒 L${m.level} event. Open ZENOS to see it.`, tag: m.id || undefined }).catch(() => {});
       }
     } catch (err) {
       audit("msg-decrypt-failed", { from: e.from, error: String(err).slice(0, 120) });

@@ -590,4 +590,6 @@ def main():
 
 
 if __name__ == "__main__":
+    import ztls
+    ztls.ensure()                                 # クラウド連携の TLS（1.3 のみ・X25519MLKEM768）
     main()

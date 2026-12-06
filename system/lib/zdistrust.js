@@ -2,6 +2,7 @@
 // a root Node still trusts vouches for it. Node bundles its own root list, so fixing the OS trust store does not
 // cover it. ZENOS loads this into every Node program (NODE_OPTIONS=--require=/usr/lib/zenos/zdistrust.js).
 "use strict";
+require("./ztls");   // TLS 1.3 のみ・X25519MLKEM768（system/lib/ztls.js）
 const KEY = Symbol.for("zenos.distrust");
 if (!global[KEY]) {
   const tls = require("tls");

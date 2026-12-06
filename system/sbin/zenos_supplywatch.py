@@ -18,6 +18,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 import zdecide, zmodel, zsupply                                 # noqa: E402
+import ztls                                                       # noqa: E402  TLS の決まり
 try:
     import zledger                                              # noqa: E402
 except Exception:
@@ -159,6 +160,7 @@ def inspect_model(path, c=None, get=zsupply.fetch):
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     os.makedirs(MODELS, exist_ok=True)
     for d in WATCH:
         os.makedirs(d, exist_ok=True)

@@ -27,6 +27,8 @@ from pathlib import Path
 # the ZENOS library is ../lib/zenos beside this program (/usr/lib/zenos, root-owned)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))       # zenos-grid package: zledger.py sits beside this file
+sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import ztls                                                       # noqa: E402  TLS の決まり
 import zledger                                                     # noqa: E402
 import zdecide                                                     # noqa: E402
 import zident                                                      # noqa: E402
@@ -559,7 +561,7 @@ def http_fetch(url, machine, chain, at, timeout=15):
     if u.scheme != "https" and u.hostname not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError("peer audit nodes must be reached over https")
     q = f"{url.rstrip('/')}/v1/status/{machine}/{chain}" + (f"?at={int(at)}" if at is not None else "")
-    ctx = ssl.create_default_context() if u.scheme == "https" else None
+    ctx = ztls.client_context() if u.scheme == "https" else None
     with urllib.request.urlopen(q, timeout=timeout, context=ctx) as r:
         return json.loads(r.read())
 
@@ -646,9 +648,7 @@ def serve(node, host, port, cert=None, key=None, silence=90, peers=(), check_eve
 
     srv = ThreadingHTTPServer((host, port), H)
     if cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(cert, key)
+        ctx = ztls.server_context(cert, key)             # TLS 1.3 のみ、X25519MLKEM768、ECDSA P-384 の証明書
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"audit node on {host}:{port} ({'TLS' if cert else 'plain HTTP, local testing only'}), "
           f"{len(peers)} consortium peer(s)", flush=True)
@@ -656,6 +656,7 @@ def serve(node, host, port, cert=None, key=None, silence=90, peers=(), check_eve
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     a = sys.argv[1:]
     cfg = {}
     if "--config" in a:

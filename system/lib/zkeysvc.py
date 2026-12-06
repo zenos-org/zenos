@@ -21,6 +21,10 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey, X25519PublicKey
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+try:
+    from . import ztls                                              # TLS の決まり
+except ImportError:
+    import ztls
 
 CONF = Path(os.environ.get("ZENOS_KEYSVC_CONF", "/etc/zenos/keysvc.json"))
 AUDIT_CONF = Path(os.environ.get("ZENOS_AUDIT_CONF", "/etc/zenos/audit.json"))
@@ -143,7 +147,7 @@ def _post(url, path, body, timeout=20):
                                  method="POST")
     try:
         with urllib.request.urlopen(req, timeout=timeout,
-                                    context=ssl.create_default_context() if u.scheme == "https" else None) as r:
+                                    context=ztls.client_context() if u.scheme == "https" else None) as r:
             return json.loads(r.read())
     except urllib.error.HTTPError as e:
         try:

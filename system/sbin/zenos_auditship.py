@@ -19,6 +19,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
+import ztls                                                       # noqa: E402  TLS の決まり
 import zident                                                    # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives import serialization
@@ -151,7 +152,7 @@ def post(url, body, key=None):
         hdr["X-Zenos-Proof"] = f"{t} {nonce} {base64.b64encode(key.sign(text)).decode()}"
     req = urllib.request.Request(url.rstrip("/") + "/v1/batch", data=data, headers=hdr, method="POST")
     try:
-        with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context() if u.scheme == "https" else None) as r:
+        with urllib.request.urlopen(req, timeout=20, context=ztls.client_context() if u.scheme == "https" else None) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read() or b"{}")
@@ -211,6 +212,7 @@ def ship_once(c, key, state):
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     key = device_key()
     c = conf()
     if "--show-key" in sys.argv:

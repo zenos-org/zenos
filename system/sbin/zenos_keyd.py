@@ -33,6 +33,7 @@ except Exception:
     zfrag = None
 import zdecide
 import zkeysvc
+import ztls                                                       # noqa: E402  TLS の決まり
 
 KEYS = Path(os.environ.get("ZENOS_KEYD_KEYS", "/var/lib/zenos/keys"))
 CLEARANCE = Path(os.environ.get("ZENOS_CLEARANCE", "/etc/zenos/clearance"))
@@ -717,6 +718,7 @@ def drop_local_keys():
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     if len(sys.argv) == 4 and sys.argv[1] == "--clearance":
         return set_clearance(sys.argv[2], sys.argv[3])
     if len(sys.argv) >= 3 and sys.argv[1] in ("--reseal", "--reseal-dry"):

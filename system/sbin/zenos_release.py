@@ -30,6 +30,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 sys.path.append(os.path.dirname(os.path.realpath(__file__)))
 import zsupply                                                   # noqa: E402
+import ztls                                                       # noqa: E402  TLS の決まり
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey   # noqa: E402
 from cryptography.hazmat.primitives import serialization          # noqa: E402
 
@@ -92,6 +93,7 @@ def same_package(mine, theirs):
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     a = sys.argv[1:]
     opt = lambda k, d=None: a[a.index(k) + 1] if k in a else d
     if not a:

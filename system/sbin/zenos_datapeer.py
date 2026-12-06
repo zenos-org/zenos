@@ -36,6 +36,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 sys.path.append(os.path.dirname(os.path.realpath(__file__)))
+import ztls                                                       # noqa: E402  TLS の決まり
 import zdata, zdecide, zledger                                    # noqa: E402
 from cryptography.hazmat.primitives import serialization          # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey   # noqa: E402
@@ -336,9 +337,7 @@ def serve(peer, host, port, cert=None, key=None):
 
     srv = ThreadingHTTPServer((host, port), H)
     if cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(cert, key)
+        ctx = ztls.server_context(cert, key)             # TLS 1.3 のみ、X25519MLKEM768、ECDSA P-384 の証明書
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"ZENOS Data {peer.role} peer on {host}:{port} ({'TLS' if cert else 'plain HTTP, local testing only'})",
           flush=True)
@@ -346,6 +345,7 @@ def serve(peer, host, port, cert=None, key=None):
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--state", required=True)
     ap.add_argument("--role", choices=["key", "store"], default="key")

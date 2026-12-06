@@ -38,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib", "zenos"))
 sys.path.append(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "lib"))
 sys.path.append(os.path.dirname(os.path.realpath(__file__)))     # zenos-grid package: the libraries sit beside this file
+import ztls                                                       # noqa: E402  TLS の決まり
 import zdecide, zident, zkeysvc, zledger, zwebauthn                          # noqa: E402
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey   # noqa: E402
 from cryptography.hazmat.primitives import serialization          # noqa: E402
@@ -91,7 +92,7 @@ class NodeAudit:
             req.add_header("X-Zenos-Time", str(t))
             req.add_header("X-Zenos-Sig", base64.b64encode(self.signer.sign(f"GET {path} {t}".encode())).decode())
         with urllib.request.urlopen(req, timeout=10,
-                                    context=ssl.create_default_context() if u.scheme == "https" else None) as r:
+                                    context=ztls.client_context() if u.scheme == "https" else None) as r:
             return json.loads(r.read())
 
     def _signed(self, path, field):
@@ -709,15 +710,14 @@ def serve(svc, host, port, cert=None, key=None, reconcile_every=300):
 
     srv = ThreadingHTTPServer((host, port), H)
     if cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(cert, key)
+        ctx = ztls.server_context(cert, key)             # TLS 1.3 のみ、X25519MLKEM768、ECDSA P-384 の証明書
         srv.socket = ctx.wrap_socket(srv.socket, server_side=True)
     print(f"key service on {host}:{port} ({'TLS' if cert else 'plain HTTP, local testing only'})", flush=True)
     srv.serve_forever()
 
 
 def main():
+    ztls.ensure()                                 # TLS 1.3 のみ・X25519MLKEM768 の設定で起動し直す
     a = sys.argv[1:]
     opt = lambda k, d=None: a[a.index(k) + 1] if k in a else d
     if not opt("--store"):
