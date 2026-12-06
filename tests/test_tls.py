@@ -143,6 +143,17 @@ class Tls(unittest.TestCase):
             self.skipTest("node がない")
         self.assertEqual(node.stdout.split(), ["TLSv1.3", "X25519MLKEM768", "false"])
 
+    def test_node_apple_push_exception_only(self):
+        node = subprocess.run(["node", "-e", "const t=require(process.argv[1]);"
+                               "console.log(t.curveFor('web.push.apple.com'), t.curveFor('api.push.apple.com.'),"
+                               " t.curveFor('github.com'), t.curveFor('push.apple.com.evil.example'))",
+                               os.path.join(LIB, "ztls.js")], capture_output=True, text=True,
+                              env=dict(os.environ, ZENOS_TLS_POLICY="/nonexistent"))
+        if node.returncode != 0 and "not found" in (node.stderr or ""):
+            self.skipTest("node がない")
+        self.assertEqual(node.stdout.split(), ["X25519MLKEM768:X25519", "X25519MLKEM768:X25519",
+                                               "X25519MLKEM768", "X25519MLKEM768"])
+
 
 if __name__ == "__main__":
     unittest.main()
