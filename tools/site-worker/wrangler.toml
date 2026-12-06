@@ -1,0 +1,15 @@
+# zenos-os.org を Cloudflare Workers の静的配信で出す（無料）。
+# Pages ではゾーンの最低 TLS 版（1.3）が効かないため、2026-12-06 に Pages から移した。
+# 公開：cd feedback && npx wrangler deploy --config ../tools/site-worker/wrangler.toml
+name = "zenos-os-site"
+compatibility_date = "2026-12-01"
+workers_dev = true
+routes = [
+  { pattern = "zenos-os.org", custom_domain = true },
+  { pattern = "www.zenos-os.org", custom_domain = true },
+]
+
+[assets]
+directory = "../../site"
+html_handling = "auto-trailing-slash"
+not_found_handling = "single-page-application"
