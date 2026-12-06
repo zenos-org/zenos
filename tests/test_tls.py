@@ -127,7 +127,7 @@ class Tls(unittest.TestCase):
 
     def test_internal_peers_trust_only_the_zenos_ca(self):
         from unittest import mock
-        with mock.patch.object(ztls, "active", lambda: True):
+        with mock.patch.object(ztls, "active", lambda: True), mock.patch.object(ztls, "MIN_OPENSSL", (0,)):
             with mock.patch.object(ztls, "CA", self.d + "/ca/ca.crt"):
                 own = ztls.internal_context()
             self.assertEqual(len(own.get_ca_certs()), 1)                 # only the ZENOS CA, no public roots
