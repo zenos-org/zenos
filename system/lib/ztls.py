@@ -66,7 +66,13 @@ def ensure():
     os.execve(sys.executable, list(getattr(sys, "orig_argv", None) or [sys.executable] + sys.argv), env)
 
 
+MIN_OPENSSL = (3, 5)      # X25519MLKEM768 は OpenSSL 3.5 から。古い OpenSSL は知らない群を黙って捨て、量子に耐えない
+                          # 鍵交換で通してしまう（GitHub の試験機の 3.0 で確認）ので、古ければ TLS を使わせない
+
+
 def _need_active():
+    if ssl.OPENSSL_VERSION_INFO < MIN_OPENSSL:
+        raise Refused(f"{ssl.OPENSSL_VERSION} には X25519MLKEM768 がない（OpenSSL 3.5 以上が要る）")
     if not active():
         raise Refused("ZENOS の TLS 設定が効いていない（このプログラムの main で ztls.ensure() を呼ぶこと）")
 

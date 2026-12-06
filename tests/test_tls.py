@@ -1,6 +1,6 @@
 """TLS の決まり（system/lib/ztls.py）：TLS 1.3 のみ、鍵交換は X25519MLKEM768 だけ（移行期間の設定で X25519 も可、
 初期値は拒否）、受け側の証明書は ECDSA P-384。自前の認証局（zenos_tlsca.py）は P-384 で出す。"""
-import json, os, socket, subprocess, sys, tempfile, textwrap, time, unittest
+import json, os, ssl, subprocess, sys, tempfile, textwrap, unittest
 from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +48,9 @@ def cnf(d, groups):
     return str(p)
 
 
+HAS_HYBRID = ssl.OPENSSL_VERSION_INFO >= (3, 5)     # X25519MLKEM768 は OpenSSL 3.5 から（Debian 13 は 3.5.9）
+
+
 class Tls(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,6 +61,8 @@ class Tls(unittest.TestCase):
         Path(cls.d, "cli.py").write_text(CLIENT)
 
     def start(self, policy=None):
+        if not HAS_HYBRID:
+            self.skipTest("この OpenSSL には X25519MLKEM768 がない（3.5 以上が要る）")
         env = dict(os.environ)
         env.pop("OPENSSL_CONF", None)
         env.pop("ZENOS_TLS_REEXEC", None)
@@ -119,6 +124,15 @@ class Tls(unittest.TestCase):
         with self.assertRaises(ztls.Refused):
             ztls.client_context()
         self.assertIsNone(ztls.url_context("http://127.0.0.1:1/"))
+
+    def test_old_openssl_is_refused(self):
+        from unittest import mock
+        with mock.patch.object(ztls, "active", lambda: True), \
+                mock.patch.object(ztls.ssl, "OPENSSL_VERSION_INFO", (3, 0, 13, 0, 15)):
+            with self.assertRaises(ztls.Refused):
+                ztls.client_context()
+            with self.assertRaises(ztls.Refused):
+                ztls.server_context(self.d + "/srv.crt", self.d + "/srv.key")
 
     def test_node_defaults(self):
         node = subprocess.run(["node", "-e", "const t=require(process.argv[1]); const tls=require('tls');"
