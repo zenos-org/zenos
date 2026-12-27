@@ -59,6 +59,15 @@ def now():
     return time.time()
 
 
+def window_time():
+    """monotonic: the egress window's clock. The proved prune_prune (Egress.lean) holds only while time never goes
+    backwards; wall-clock time can (NTP step, manual change, resume from suspend). A forward jump would drop sends
+    out of the window early, so a destination could stay under the threshold it would have reached with a steady
+    clock. time.monotonic() never goes backwards and never jumps, so the hypothesis holds. The log records keep
+    wall-clock time (now()); this clock is only for the times passed to zenos-decide egress."""
+    return time.monotonic()
+
+
 def log(rec):
     os.makedirs(os.path.dirname(LOG), exist_ok=True)
     with open(LOG, "a") as f:
@@ -205,7 +214,7 @@ def reflex_egress(pid, dst, port, nbytes, comm, t_first, t_trig):
     except Exception:
         pass
     sh("ss", "-K", "dst", dst)               # tear down sockets already open to it
-    t_done = now()
+    t_done = window_time()
     inc = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "type": "egress", "dst": dst, "port": port,
            "comm": comm, "proc": proc_info(pid), "bytes_seen": nbytes,
            "detect_ms": round((t_trig - t_first) * 1000, 1), "contain_ms": round((t_done - t_trig) * 1000, 1),
@@ -627,7 +636,7 @@ def main():
         kind, pid, ip, port, size, comm = parts[0], int(parts[1]), parts[2], int(parts[3]), int(parts[4]), parts[5].strip()
         if pid == me:
             continue
-        t = now()
+        t = window_time()
         if kind == "L":
             if not ip.startswith("127."):
                 reflex_listen(pid, ip, port, comm)
