@@ -12,6 +12,32 @@
 - Giving an officer approval again after a revocation needs another officer: the request (`--request-reenrol NAME`) is approved on the officer's own PC with the approving officer's phone near it, and the new key is enrolled with `--approved REQUEST`, once. One administrator can no longer hand an officer's approval to a new phone alone.
 - Approval keys can be revoked (`zenos_guardd.py --revoke NAME --reason TEXT`) when a phone is lost or a key leaks: the officer approves nothing from then on, and a revoked key can never be enrolled again or count, even if its file is put back. A passkey is never replaced in place (revoke first). Officers enrolled with a passkey only now receive requests in ZENOS Messages (they were left out). See docs/PHONE_KEYS.md.
 
+## 0.2.6 Developer Preview (published 2027-01-01)
+
+A kernel update. 0.2.6 is cut from 0.2.5 and changes only the kernel version it requires; ZENOS's own programs are
+unchanged, and nothing listed under Unreleased is in it.
+
+- Linux kernel 6.12.124-1 ([DSA-6743-1](https://security-tracker.debian.org/tracker/DSA-6743-1), 1 January 2027). It fixes 20 CVEs, among them
+  [CVE-2026-157837](https://security-tracker.debian.org/tracker/CVE-2026-157837) (a remote sender could learn the addresses of other clients from the kernel's
+  TCP metrics cache), [CVE-2026-157841](https://security-tracker.debian.org/tracker/CVE-2026-157841) (use-after-free in IPv4 multicast routing) and
+  [CVE-2026-157833](https://security-tracker.debian.org/tracker/CVE-2026-157833) (use-after-free in network traffic control).
+- The image build stops if the kernel is older. A ZENOS that is already installed gets the same fix from Debian's
+  updates; restart it to use the new kernel.
+
+## 0.2.5 Developer Preview (published 2026-12-31)
+
+A kernel update. 0.2.5 is cut from 0.2.4 and changes only the versions it requires; ZENOS's own programs are those of
+0.2.4, and nothing listed under Unreleased is in it.
+
+- Linux kernel 6.12.123-1 ([DSA-6739-1](https://security-tracker.debian.org/tracker/DSA-6739-1), 30 December 2026). It fixes
+  [CVE-2026-157642](https://security-tracker.debian.org/tracker/CVE-2026-157642) (BunkerBuster: crafted IPv6 fragments pass a host firewall that uses connection
+  tracking and reach ports it blocks) and [CVE-2026-157840](https://security-tracker.debian.org/tracker/CVE-2026-157840) (ConfusedTCP: a remote sender can corrupt
+  kernel memory on a PC that uses both IPv4 and IPv6), among others.
+- sudo 1.9.16p2-3+deb13u9 ([DSA-6727-2](https://security-tracker.debian.org/tracker/DSA-6727-2), a regression fix for DSA-6727-1).
+- MariaDB client library 1:11.8.10+ds-0+deb13u1 ([DSA-6735-1](https://security-tracker.debian.org/tracker/DSA-6735-1)). The MariaDB server is not in the image.
+- The image build stops if any of these is older. A ZENOS that is already installed gets the same fixes from Debian's
+  updates; restart it to use the new kernel.
+
 ## 0.2.4 Developer Preview (published 2026-12-23)
 
 Debian's security updates up to 22 December 2026, in the image. 0.2.4 is cut from 0.2.3 and changes only the
